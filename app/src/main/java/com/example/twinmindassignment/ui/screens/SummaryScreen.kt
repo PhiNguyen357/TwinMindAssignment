@@ -57,10 +57,26 @@ fun SummaryScreen(
 
 		val currentSummary = summary
 		when {
-			currentSummary?.status == "generating" -> {
+			currentSummary == null || currentSummary.status == null || currentSummary.status == "generating" -> {
 				Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
 					CircularProgressIndicator()
-					Text("Generating summary...", modifier = Modifier.padding(top = 16.dp))
+					Text(
+						if (currentSummary?.status == "generating") "Generating summary..." else "Loading summary...",
+						modifier = Modifier.padding(top = 16.dp)
+					)
+					// Show partial content if available during generation (streaming effect)
+					if (currentSummary != null && currentSummary.title != null) {
+						Text(currentSummary.title!!, modifier = Modifier.padding(top = 16.dp))
+					}
+					if (currentSummary != null && currentSummary.summary != null && currentSummary.summary!!.isNotBlank()) {
+						Text(
+							currentSummary.summary!!,
+							modifier = Modifier
+								.padding(top = 8.dp)
+								.padding(horizontal = 16.dp),
+							style = MaterialTheme.typography.bodyMedium
+						)
+					}
 				}
 			}
 			currentSummary?.status == "error" -> {

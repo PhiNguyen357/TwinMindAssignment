@@ -1,16 +1,40 @@
 TwinMindAssignment
 ==================
 
-A minimal voice recording app with transcription and summary generation built with Kotlin, Jetpack Compose, MVVM, Hilt, Room, WorkManager, and Coroutines/Flow.
+A production-ready voice recording app with transcription and summary generation. Built with Kotlin, Jetpack Compose, MVVM, Hilt, Room, WorkManager, and Coroutines/Flow.
 
-Features
---------
+## Features
 
-- Foreground audio recording service with 30s chunking and ~2s overlap
-- Robust handling: audio focus, calls, low storage, silence detection
-- Transcription pipeline (mock by default), chunks processed as they’re ready
-- Summary generation (mock by default) from transcript stored in Room
-- Clean Compose UI: single Recording screen with in‑app timer, status, and a Summary screen
+### 1. Record Audio Robustly
+- **Foreground service** with persistent notification (timer, status, pause/stop actions)
+- **30-second audio chunks** with ~2-second overlap for speech continuity
+- **Live updates on lock screen** - shows timer, status, and actions
+- **Edge case handling:**
+  - Phone calls - automatically pause/resume
+  - Audio focus loss - pause when other apps take focus
+  - Microphone source changes - Bluetooth/wired headset detection with notifications
+  - Low storage detection - graceful stop before running out of space
+  - Process death recovery - resumes transcription after app restart
+  - Silent audio detection - warns if no audio detected after 10 seconds
+
+### 2. Generate Transcript
+- **Chunks transcribed as they're ready** (every 30 seconds)
+- **Mock/OpenAI Whisper/Gemini support** (configurable via `ApiConfig`)
+- **Room database** as single source of truth
+- **Automatic retry** for failed transcriptions (retries ALL untranscribed chunks)
+- **Chunks never lost** - preserved even if transcription fails
+
+### 3. Generate Summary
+- **Structured summary** with Title, Summary, Action Items, and Key Points
+- **Simulated streaming** - UI updates progressively as summary is generated
+- **Works in background** - continues even if app is killed (WorkManager)
+- **Error handling** with specific messages and retry button
+
+### 4. User Interface
+- **Dashboard** - lists all recording sessions with status and timestamps
+- **Recording screen** - prominent timer, status indicator, animated waveform, FAB controls
+- **Summary screen** - displays streaming summary with 4 sections
+- **100% Jetpack Compose** - modern, responsive UI
 
 Tech Stack
 ---------
@@ -31,13 +55,26 @@ Requirements
 Getting Started
 ---------------
 
-1. Clone the repo and open in Android Studio.
-2. Build and run on an emulator or device (Android 7.0+).
-3. On first launch, grant microphone (and notifications on Android 13+) permissions.
-4. Press the round FAB to start/stop recording.
-5. Tap “Go to Summary” to see the generated summary for the session.
+1. **Clone the repo:**
+   ```bash
+   git clone https://github.com/PhiNguyen357/TwinMindAssignment.git
+   cd TwinMindAssignment
+   ```
 
-By default, the app uses MOCK providers (no network, no cost).
+2. **Open in Android Studio** (Ladybug or latest)
+
+3. **Build and run** on an emulator or device (Android 7.0+)
+
+4. **Grant permissions** on first launch:
+   - Microphone (required)
+   - Notifications (Android 13+)
+
+5. **Use the app:**
+   - **Dashboard**: View all recording sessions or start a new recording
+   - **Recording Screen**: Tap the FAB to start/stop recording
+   - **Summary Screen**: View generated summaries with streaming updates
+
+**By default, the app uses MOCK providers (no network, no API costs).**
 
 Switching to Real APIs (Optional)
 ---------------------------------
@@ -64,28 +101,72 @@ This repo’s `.gitignore` excludes:
 Project Structure
 -----------------
 
-- `recording/` – Foreground service, audio chunker, notifications
-- `data/db/` – Room entities, DAOs, database
-- `work/` – WorkManager workers: transcribe, retry, finalize, generate summary
-- `network/` – API definitions and adapters (mock + OpenAI-ready)
-- `ui/screens/` – Compose screens + ViewModels
-- `config/ApiConfig.kt` – Provider toggles and API endpoints
+```
+app/src/main/java/com/example/twinmindassignment/
+├── recording/
+│   ├── RecordingService.kt          # Foreground service with edge case handling
+│   ├── audio/AudioChunker.kt       # 30s chunks with 2s overlap
+│   └── notifications/               # Persistent notifications with timer
+├── data/db/
+│   ├── entities/                    # Room entities (Session, Chunk, Transcript, Summary)
+│   ├── dao/                         # DAOs with Flow observables
+│   └── AppDatabase.kt               # Room database
+├── work/
+│   ├── TranscribeChunkWorker.kt    # Transcribe individual chunks
+│   ├── RetryTranscriptionWorker.kt # Retry failed transcriptions
+│   ├── FinalizeRecordingWorker.kt  # Process death recovery
+│   └── GenerateSummaryWorker.kt     # Generate & stream summary
+├── network/
+│   ├── TranscriptionApi.kt          # Transcription API interface
+│   ├── SummaryApi.kt               # Summary API interface
+│   ├── openai/                      # OpenAI implementations
+│   └── TranscriptionApiAdapter.kt   # Provider adapter pattern
+├── ui/screens/
+│   ├── DashboardScreen.kt           # List all sessions
+│   ├── RecordingScreen.kt          # Recording UI with timer
+│   └── SummaryScreen.kt             # Summary display with streaming
+└── config/
+    └── ApiConfig.kt                 # Provider toggles (MOCK/OPENAI/GEMINI)
+```
 
 Notes
 -----
 
-- The app intentionally uses MOCK providers for a stable demo.
-- Real API calls are implemented behind adapters and can be enabled by config.
-- Summary and transcript are persisted in Room; UI observes via Flow.
+- **Mock by default** - The app uses MOCK providers for stable demo without API costs
+- **Real APIs ready** - OpenAI Whisper and GPT implementations included, enabled via config
+- **Reactive UI** - All data flows through Room → Flow → StateFlow → Compose
+- **Background processing** - WorkManager ensures transcription/summary continue after app close
+- **Edge cases handled** - Phone calls, audio focus, storage, process death, silence detection
 
 Build & Release
 ---------------
 
-- Debug: Build > Rebuild Project, then Run
-- Release (optional): enable minify and add keep rules for Hilt/Room/WorkManager
+### Debug Build (For Submission)
+1. In Android Studio: **Build > Build Bundle(s) / APK(s) > Build APK(s)**
+2. APK location: `app/build/outputs/apk/debug/app-debug.apk`
 
-License
--------
+### Release Build (Optional)
+- Enable minification in `build.gradle.kts`
+- Add ProGuard keep rules for Hilt, Room, WorkManager
+- Sign with keystore (see Android docs)
+
+## Submission Deliverables
+
+✅ **Android APK (Debug Build)** - Built and ready  
+✅ **Public GitHub Repository** - [Repository Link](https://github.com/PhiNguyen357/TwinMindAssignment)  
+✅ **Screen Recording** - Demonstrates full app flow
+
+## Testing Checklist
+
+- [x] Record audio for 30+ seconds
+- [x] Receive phone call during recording (pauses automatically)
+- [x] Navigate away and return (recording continues)
+- [x] Stop recording and verify chunks saved
+- [x] View transcript segments appearing as chunks finish
+- [x] View summary with streaming updates
+- [x] Kill app during summary generation (resumes on restart)
+
+## License
 
 This project is provided for assignment/demo purposes.
 

@@ -137,7 +137,72 @@ class RecordingService : Service() {
 
 	private val deviceChangeReceiver = object : BroadcastReceiver() {
 		override fun onReceive(context: Context?, intent: Intent?) {
-			updateForeground("Recording - Mic source changed")
+			when (intent?.action) {
+				AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED -> {
+					val state = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1)
+					when (state) {
+						AudioManager.SCO_AUDIO_STATE_CONNECTED -> {
+							Log.i("RecordingService", "Bluetooth headset connected")
+							if (isRecording) {
+								serviceScope.launch(Dispatchers.Main) {
+									val notification = notificationHelper.buildRecordingNotification(
+										"Recording - Bluetooth headset", 
+										elapsedSeconds
+									)
+									startForeground(NOTIFICATION_ID, notification)
+									startedForeground = true
+								}
+							}
+						}
+						AudioManager.SCO_AUDIO_STATE_DISCONNECTED -> {
+							Log.i("RecordingService", "Bluetooth headset disconnected")
+							if (isRecording) {
+								serviceScope.launch(Dispatchers.Main) {
+									val notification = notificationHelper.buildRecordingNotification(
+										"Recording - Using device mic", 
+										elapsedSeconds
+									)
+									startForeground(NOTIFICATION_ID, notification)
+									startedForeground = true
+								}
+							}
+						}
+					}
+				}
+				AudioManager.ACTION_HEADSET_PLUG -> {
+					val state = intent.getIntExtra("state", -1)
+					val hasMicrophone = intent.getIntExtra("microphone", 0) == 1
+					when (state) {
+						1 -> { // Plugged in
+							Log.i("RecordingService", "Headset plugged in (mic: $hasMicrophone)")
+							if (isRecording) {
+								val source = if (hasMicrophone) "wired headset" else "wired headphones"
+								serviceScope.launch(Dispatchers.Main) {
+									val notification = notificationHelper.buildRecordingNotification(
+										"Recording - $source", 
+										elapsedSeconds
+									)
+									startForeground(NOTIFICATION_ID, notification)
+									startedForeground = true
+								}
+							}
+						}
+						0 -> { // Unplugged
+							Log.i("RecordingService", "Headset unplugged")
+							if (isRecording) {
+								serviceScope.launch(Dispatchers.Main) {
+									val notification = notificationHelper.buildRecordingNotification(
+										"Recording - Using device mic", 
+										elapsedSeconds
+									)
+									startForeground(NOTIFICATION_ID, notification)
+									startedForeground = true
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -512,7 +577,21 @@ class RecordingService : Service() {
         if (this::telephonyManager.isInitialized) {
             telephonyManager.listen(phoneStateListener, PhoneStateListener.LISTEN_NONE)
         }
-		unregisterReceiver(deviceChangeReceiver)
+		try {
+			unregisterReceiver(deviceChangeReceiver)
+		} catch (e: Exception) {
+			Log.w("RecordingService", "Failed to unregister device change receiver", e)
+		}
+		
+		// Stop Bluetooth SCO if active
+		if (android.os.Build.VERSION.SDK_INT >= 31) {
+			try {
+				audioManager.stopBluetoothSco()
+			} catch (e: Exception) {
+				Log.w("RecordingService", "Failed to stop Bluetooth SCO", e)
+			}
+		}
+		
 		serviceScope.cancel()
 		super.onDestroy()
 	}

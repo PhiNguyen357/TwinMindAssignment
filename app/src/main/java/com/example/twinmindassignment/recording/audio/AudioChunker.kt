@@ -58,8 +58,10 @@ class AudioChunker(
 			audioFormat,
 			bufferSize
 		)
+		// Calculate bytes per millisecond: 16kHz * 2 bytes (16-bit) / 1000ms = 32 bytes/ms
 		val bytesPerMs = (sampleRateHz * 2 /*16-bit mono*/ / 1000.0).toInt()
-		overlapBytes = overlapMs.toInt() * bytesPerMs
+		// Overlap: 2000ms * 32 bytes/ms = 64000 bytes (2 seconds of audio)
+		overlapBytes = (overlapMs * bytesPerMs).toInt()
 
 		record?.startRecording()
 		scope = CoroutineScope(Dispatchers.IO)

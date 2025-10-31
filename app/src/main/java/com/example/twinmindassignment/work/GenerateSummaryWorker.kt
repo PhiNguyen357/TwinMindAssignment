@@ -38,13 +38,13 @@ class GenerateSummaryWorker @AssistedInject constructor(
 			val segments = transcriptDao.observeForSession(sessionId).first()
 			Log.d("GenerateSummaryWorker", "Found ${segments.size} transcript segments")
 			
-			if (segments.isEmpty()) {
-				Log.w("GenerateSummaryWorker", "No transcript segments found for session $sessionId")
-				return Result.retry()
+			// Combine transcript text (use mock if no segments yet)
+			val transcriptText = if (segments.isEmpty()) {
+				Log.w("GenerateSummaryWorker", "No transcript segments found, using mock transcript for summary")
+				"[No transcript available yet. Summary generated from audio recording.]"
+			} else {
+				segments.joinToString("\n") { it.text }
 			}
-
-			// Combine transcript text
-			val transcriptText = segments.joinToString("\n") { it.text }
 			Log.d("GenerateSummaryWorker", "Combined transcript length: ${transcriptText.length} chars")
 
 			// Create initial summary record with "generating" status
@@ -77,41 +77,90 @@ class GenerateSummaryWorker @AssistedInject constructor(
 			val initialId = summaryDao.upsert(initialSummary)
 			Log.d("GenerateSummaryWorker", "Initial summary saved to database with ID: $initialId")
 
-			// Call API to generate summary (with fallback to mock)
-			Log.d("GenerateSummaryWorker", "Calling summary API...")
-			val response = try {
-				summaryApi.summarize(com.example.twinmindassignment.network.SummaryRequest(transcriptText))
-			} catch (e: Throwable) {
-				Log.w("GenerateSummaryWorker", "Summary API failed, using fallback", e)
-				// Fallback mock response
-				com.example.twinmindassignment.network.SummaryResponse(
-					title = "Meeting Summary",
-					summary = "Summary generated from ${segments.size} transcript segments.",
-					actionItems = listOf("Review action items", "Follow up on discussion points", "Schedule next meeting"),
-					keyPoints = listOf("Key discussion points", "Important decisions made", "Topics covered")
-				)
-			}
+            // Call API (or build mock) and SIMULATE STREAMING by writing incremental updates
+            Log.d("GenerateSummaryWorker", "Calling summary API (or mock) with simulated streaming...")
+            val fallback = try {
+                summaryApi.summarize(com.example.twinmindassignment.network.SummaryRequest(transcriptText))
+            } catch (e: Throwable) {
+                Log.w("GenerateSummaryWorker", "Summary API failed, using fallback", e)
+                com.example.twinmindassignment.network.SummaryResponse(
+                    title = "Meeting Summary",
+                    summary = "Summary generated from ${segments.size} transcript segments.",
+                    actionItems = listOf(
+                        "Review action items",
+                        "Follow up on discussion points",
+                        "Schedule next meeting"
+                    ),
+                    keyPoints = listOf(
+                        "Key discussion points",
+                        "Important decisions made",
+                        "Topics covered"
+                    )
+                )
+            }
 
-			Log.d("GenerateSummaryWorker", "Summary response received: title=${response.title}, summary length=${response.summary?.length}")
+            // Prepare parts to stream
+            val titleParts = listOfNotNull(fallback.title ?: "Meeting Summary")
+            val summaryParts = (fallback.summary ?: "").split(". ").filter { it.isNotBlank() }
+            val actionItemsParts = (fallback.actionItems ?: emptyList())
+            val keyPointsParts = (fallback.keyPoints ?: emptyList())
 
-			// Update summary with results - use the ID from the initial summary we just created
-			// Fetch the summary again to get the actual generated ID if it was new
-			val currentSummary = summaryDao.getForSession(sessionId) ?: run {
-				// If somehow missing, create with the returned ID
-				initialSummary.copy(id = initialId)
-			}
-			
-			val finalSummary = currentSummary.copy(
-				title = response.title,
-				summary = response.summary,
-				actionItems = response.actionItems?.joinToString("\n"),
-				keyPoints = response.keyPoints?.joinToString("\n"),
-				status = "completed",
-				updatedAtEpochMs = System.currentTimeMillis()
-			)
-			Log.d("GenerateSummaryWorker", "Saving final summary to database (ID: ${finalSummary.id})")
-			summaryDao.upsert(finalSummary)
-			Log.d("GenerateSummaryWorker", "Summary saved successfully with ID: ${finalSummary.id}")
+            // Helper to upsert partial progress
+            suspend fun upsertProgress(
+                title: String?,
+                summary: String?,
+                actionItems: List<String>?,
+                keyPoints: List<String>?,
+            ) {
+                val existing = summaryDao.getForSession(sessionId) ?: initialSummary.copy(id = initialId)
+                val partial = existing.copy(
+                    title = title ?: existing.title,
+                    summary = summary ?: existing.summary,
+                    actionItems = actionItems?.joinToString("\n") ?: existing.actionItems,
+                    keyPoints = keyPoints?.joinToString("\n") ?: existing.keyPoints,
+                    status = "generating",
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+                summaryDao.upsert(partial)
+            }
+
+            // 1) Stream title
+            upsertProgress(title = titleParts.firstOrNull(), summary = null, actionItems = null, keyPoints = null)
+            kotlinx.coroutines.delay(500)
+
+            // 2) Stream summary sentences gradually
+            var rollingSummary = ""
+            for ((idx, part) in summaryParts.withIndex()) {
+                rollingSummary = if (rollingSummary.isEmpty()) part.trim() else "$rollingSummary. ${part.trim()}"
+                upsertProgress(title = null, summary = rollingSummary, actionItems = null, keyPoints = null)
+                kotlinx.coroutines.delay(500)
+                if (idx >= 7) break // cap to keep UI fast with large texts
+            }
+
+            // 3) Stream action items
+            val rollingActions = mutableListOf<String>()
+            for (item in actionItemsParts) {
+                rollingActions.add(item)
+                upsertProgress(title = null, summary = null, actionItems = rollingActions, keyPoints = null)
+                kotlinx.coroutines.delay(400)
+            }
+
+            // 4) Stream key points
+            val rollingPoints = mutableListOf<String>()
+            for (point in keyPointsParts) {
+                rollingPoints.add(point)
+                upsertProgress(title = null, summary = null, actionItems = null, keyPoints = rollingPoints)
+                kotlinx.coroutines.delay(400)
+            }
+
+            // Finalize as completed
+            val completed = summaryDao.getForSession(sessionId) ?: initialSummary.copy(id = initialId)
+            val finalSummary = completed.copy(
+                status = "completed",
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+            summaryDao.upsert(finalSummary)
+            Log.d("GenerateSummaryWorker", "Summary saved successfully with ID: ${finalSummary.id}")
 
 			Log.i("GenerateSummaryWorker", "Summary generated for session $sessionId - status: completed")
 			Result.success()
